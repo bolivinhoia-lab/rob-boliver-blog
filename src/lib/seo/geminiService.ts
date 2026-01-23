@@ -1,0 +1,107 @@
+import { GoogleGenAI, Type } from "@google/genai";
+import { GeneratedBlog, GroundingSource, ContentTone, ContentLength } from "./types";
+
+export const generateBlogPost = async (
+  sourceUrl: string,
+  manualContent: string,
+  tone: ContentTone,
+  length: ContentLength,
+  targetKeyword: string,
+  apiKey: string
+): Promise<GeneratedBlog> => {
+  const ai = new GoogleGenAI({ apiKey });
+
+  const toneInstruction = {
+    conversion: "Foco total em vendas e conversão. Use gatilhos mentais (escassez, urgência, prova social). Linguagem direta e persuasiva.",
+    informative: "Foco em autoridade e educação. Explique conceitos de forma clara, use dados e seja objetivo. Tom de especialista.",
+    entertaining: "Foco em engajamento e storytelling. Use humor, analogias criativas e uma linguagem mais leve e vibrante."
+  }[tone];
+
+  const lengthInstruction = {
+    short: "Post curto e direto (300-400 palavras). Focado em leitura rápida no celular.",
+    medium: "Post padrão de blog (600-800 palavras). Equilíbrio entre profundidade e escaneabilidade.",
+    long: "Post completo tipo 'Guia Definitivo' (1200+ palavras). Explore todos os detalhes e nuances."
+  }[length];
+
+  const systemInstruction = `
+    Você é um Estrategista de SEO e Copywriter de elite, especializado em SEO Semântico e Otimização de Conversão.
+
+    SUA MISSÃO EM TRÊS ETAPAS:
+    1. PESQUISA DE PALAVRAS-CHAVE EM TEMPO REAL: Use o Google Search para identificar termos relacionados, perguntas frequentes (LSI) e tendências de busca sobre o assunto da fonte e sobre a palavra-chave alvo "${targetKeyword}".
+    2. ANÁLISE ESTILÍSTICA: Analise o tom e o vocabulário da fonte (vídeo ou artigo). O post resultante deve soar natural e fiel à voz original (linguagem simples, gírias se houver, ou tom técnico se houver).
+    3. REDAÇÃO OTIMIZADA PARA RANKING: Escreva um post PRONTO PARA PUBLICAR.
+
+    REGRAS DE SEO:
+    - A palavra-chave "${targetKeyword}" deve aparecer no Título, no primeiro parágrafo, em pelo menos um H2 e de forma fluida no texto.
+    - Use as palavras-chave secundárias encontradas na pesquisa do Google para criar relevância tópica.
+    - O texto deve ser natural (humano), evitando "keyword stuffing".
+
+    DIRETRIZES:
+    - TOM: ${toneInstruction}
+    - TAMANHO: ${lengthInstruction}
+    - IDIOMA: Português do Brasil (PT-BR).
+    - FORMATAÇÃO: Markdown impecável (H2, H3, listas, negritos).
+    - FOCO: Gerar um conteúdo que o Google adore e que o leitor consuma até o fim.
+  `;
+
+  const userPrompt = `
+    DADOS DA FONTE:
+    - URL: ${sourceUrl || 'Não fornecida'}
+    - TEXTO/TRANSCRIPT: ${manualContent || 'Não fornecido'}
+    - PALAVRA-CHAVE ALVO (FOCO): ${targetKeyword || 'Extrair a principal do conteúdo'}
+
+    AÇÃO:
+    Realize a pesquisa no Google para fundamentar o post com dados atuais e termos de busca relevantes.
+    Crie o post seguindo o estilo da fonte mas com a estrutura de um blog de alta performance.
+  `;
+
+  try {
+    const response = await ai.models.generateContent({
+      model: "gemini-2.0-flash-exp",
+      contents: userPrompt,
+      config: {
+        systemInstruction: systemInstruction,
+        tools: [{ googleSearch: {} }],
+        thinkingConfig: { thinkingBudget: 4000 },
+        responseMimeType: "application/json",
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            title: { type: Type.STRING, description: "Título H1 otimizado com a palavra-chave alvo" },
+            metaDescription: { type: Type.STRING, description: "Meta descrição atraente (máx 160 caracteres)" },
+            keywords: {
+              type: Type.ARRAY,
+              items: { type: Type.STRING },
+              description: "Lista de palavras-chave (alvo + pesquisadas no Google)"
+            },
+            content: { type: Type.STRING, description: "Conteúdo completo em Markdown pronto para o CMS" },
+            cta: { type: Type.STRING, description: "Chamada para ação estratégica" }
+          },
+          required: ["title", "metaDescription", "keywords", "content", "cta"]
+        }
+      },
+    });
+
+    const resultData = JSON.parse(response.text || '{}');
+
+    const groundingChunks = response.candidates?.[0]?.groundingMetadata?.groundingChunks || [];
+    const sources: GroundingSource[] = groundingChunks
+      .filter((chunk: any) => chunk.web)
+      .map((chunk: any) => ({
+        title: chunk.web.title,
+        uri: chunk.web.uri,
+      }));
+
+    return {
+      title: resultData.title,
+      metaDescription: resultData.metaDescription,
+      keywords: resultData.keywords,
+      content: resultData.content,
+      cta: resultData.cta,
+      sources: sources,
+    };
+  } catch (error) {
+    console.error("Gemini API Error:", error);
+    throw new Error("Erro ao gerar post. Verifique sua conexão ou se a fonte é válida.");
+  }
+};
