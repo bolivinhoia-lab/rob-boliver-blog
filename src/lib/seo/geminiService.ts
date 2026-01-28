@@ -9,7 +9,7 @@ export const extractYouTubeContent = async (
   apiKey: string
 ): Promise<string> => {
   const ai = new GoogleGenAI({ apiKey });
-  const model = "gemini-2.0-flash";
+  const model = "gemini-3-flash-preview";
 
   const systemInstruction = `
     Você é um especialista em análise de conteúdo de vídeo.
@@ -111,7 +111,7 @@ export const generateBlogPost = async (
 
   try {
     const response = await ai.models.generateContent({
-      model: "gemini-2.0-flash",
+      model: "gemini-3-flash-preview",
       contents: userPrompt,
       config: {
         systemInstruction: systemInstruction,
