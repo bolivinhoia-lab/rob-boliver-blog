@@ -1,6 +1,48 @@
 import { GoogleGenAI, Type } from "@google/genai";
 import { GeneratedBlog, GroundingSource, ContentTone, ContentLength } from "./types";
 
+/**
+ * Extracts video content from a YouTube URL using Gemini's native capabilities.
+ */
+export const extractYouTubeContent = async (
+  youtubeUrl: string,
+  apiKey: string
+): Promise<string> => {
+  const ai = new GoogleGenAI({ apiKey });
+  const model = "gemini-2.0-flash";
+
+  const systemInstruction = `
+    Você é um especialista em análise de conteúdo de vídeo.
+    Sua tarefa é extrair o conteúdo detalhado de um vídeo do YouTube a partir da URL fornecida.
+    
+    Use a ferramenta Google Search para encontrar informações sobre o vídeo, como:
+    1. Transcrição ou resumo detalhado do conteúdo.
+    2. Pontos principais abordados.
+    3. O "gancho" inicial e a conclusão.
+    4. Estilo de linguagem do apresentador.
+    
+    Forneça uma extração densa e detalhada que possa ser usada para criar um post de blog fiel ao vídeo original.
+  `;
+
+  const prompt = `Extraia o conteúdo completo e detalhado deste vídeo do YouTube: ${youtubeUrl}`;
+
+  try {
+    const response = await ai.models.generateContent({
+      model,
+      contents: prompt,
+      config: {
+        systemInstruction,
+        tools: [{ googleSearch: {} }],
+      },
+    });
+
+    return response.text || "Não foi possível extrair o conteúdo do vídeo.";
+  } catch (error) {
+    console.error("YouTube extraction failed:", error);
+    throw new Error("Falha ao extrair conteúdo do YouTube. Verifique a URL ou a chave da API.");
+  }
+};
+
 export const generateBlogPost = async (
   sourceUrl: string,
   manualContent: string,
@@ -9,6 +51,18 @@ export const generateBlogPost = async (
   targetKeyword: string,
   apiKey: string
 ): Promise<GeneratedBlog> => {
+  let finalContent = manualContent;
+
+  // If a YouTube URL is provided and no manual content, try to extract it
+  if (sourceUrl && sourceUrl.includes('youtube.com') || sourceUrl.includes('youtu.be')) {
+    try {
+      const extracted = await extractYouTubeContent(sourceUrl, apiKey);
+      finalContent = `${manualContent ? manualContent + "\n\n" : ""}CONTEÚDO EXTRAÍDO DO VÍDEO:\n${extracted}`;
+    } catch (e) {
+      console.warn("YouTube extraction failed, proceeding with sourceUrl as reference only", e);
+    }
+  }
+
   const ai = new GoogleGenAI({ apiKey });
 
   const toneInstruction = {
@@ -47,7 +101,7 @@ export const generateBlogPost = async (
   const userPrompt = `
     DADOS DA FONTE:
     - URL: ${sourceUrl || 'Não fornecida'}
-    - TEXTO/TRANSCRIPT: ${manualContent || 'Não fornecido'}
+    - TEXTO/TRANSCRIPT: ${finalContent || 'Não fornecido'}
     - PALAVRA-CHAVE ALVO (FOCO): ${targetKeyword || 'Extrair a principal do conteúdo'}
 
     AÇÃO:
